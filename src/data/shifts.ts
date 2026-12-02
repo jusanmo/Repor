@@ -1,0 +1,337 @@
+import type { EmployeeSchedule, Product, ShiftCode, ShiftDefinition } from '../types/models';
+
+export const SHIFT_DEFINITIONS: Record<ShiftCode, ShiftDefinition> = {
+  A: {
+    code: 'A',
+    label: 'Turno A',
+    entry: '09:00',
+    breakRange: '13:00 - 15:00',
+    exit: '18:00',
+    hoursLabel: '7:00 hrs',
+    isWorkDay: true,
+    isHighDemand: false,
+    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+    dotClass: 'bg-sky-400',
+  },
+  B1: {
+    code: 'B1',
+    label: 'Turno B1 (Largo)',
+    entry: '10:00',
+    breakRange: '15:00 - 17:00',
+    exit: '21:00',
+    hoursLabel: '9:00 hrs',
+    isWorkDay: true,
+    isHighDemand: true,
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    dotClass: 'bg-amber-400',
+  },
+  C1: {
+    code: 'C1',
+    label: 'Turno C1 (Largo)',
+    entry: '09:00',
+    breakRange: '13:00 - 15:00',
+    exit: '20:00',
+    hoursLabel: '9:00 hrs',
+    isWorkDay: true,
+    isHighDemand: true,
+    badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
+    dotClass: 'bg-orange-400',
+  },
+  '1': {
+    code: '1',
+    label: 'Turno 1',
+    entry: '10:00',
+    breakRange: '13:00 - 15:00',
+    exit: '19:00',
+    hoursLabel: '7:00 hrs',
+    isWorkDay: true,
+    isHighDemand: false,
+    badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
+    dotClass: 'bg-cyan-400',
+  },
+  '2': {
+    code: '2',
+    label: 'Turno 2',
+    entry: '11:00',
+    breakRange: '15:00 - 17:00',
+    exit: '21:00',
+    hoursLabel: '8:00 hrs',
+    isWorkDay: true,
+    isHighDemand: false,
+    badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
+    dotClass: 'bg-indigo-400',
+  },
+  '3': {
+    code: '3',
+    label: 'Turno 3',
+    entry: '09:00',
+    breakRange: '15:00 - 17:00',
+    exit: '19:00',
+    hoursLabel: '8:00 hrs',
+    isWorkDay: true,
+    isHighDemand: false,
+    badgeClass: 'bg-teal-500/20 text-teal-300 border-teal-500/40',
+    dotClass: 'bg-teal-400',
+  },
+  C3: {
+    code: 'C3',
+    label: 'Turno C3 (Extendido)',
+    entry: '09:00',
+    breakRange: '15:00 - 17:00',
+    exit: '21:00',
+    hoursLabel: '10:00 hrs',
+    isWorkDay: true,
+    isHighDemand: true,
+    badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+    dotClass: 'bg-rose-400',
+  },
+  D: {
+    code: 'D',
+    label: 'Turno D',
+    entry: '11:30',
+    breakRange: '15:00 - 17:00',
+    exit: '20:30',
+    hoursLabel: '7:00 hrs',
+    isWorkDay: true,
+    isHighDemand: false,
+    badgeClass: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+    dotClass: 'bg-violet-400',
+  },
+  L: {
+    code: 'L',
+    label: 'Día Libre',
+    hoursLabel: 'Descanso',
+    isWorkDay: false,
+    isHighDemand: false,
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+    dotClass: 'bg-emerald-400',
+  },
+  FI: {
+    code: 'FI',
+    label: 'Feriado Irrenunciable',
+    hoursLabel: 'Feriado',
+    isWorkDay: false,
+    isHighDemand: false,
+    badgeClass: 'bg-slate-600/40 text-slate-300 border-slate-500/50',
+    dotClass: 'bg-slate-400',
+  },
+  LM: {
+    code: 'LM',
+    label: 'Licencia Médica',
+    hoursLabel: 'Licencia',
+    isWorkDay: false,
+    isHighDemand: false,
+    badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
+    dotClass: 'bg-purple-400',
+  },
+};
+
+export const SHIFT_CODES = Object.keys(SHIFT_DEFINITIONS) as ShiftCode[];
+
+export function getShiftDefinition(code?: string): ShiftDefinition | null {
+  if (!code) return null;
+  const normalized = code.trim().toUpperCase() as ShiftCode;
+  return SHIFT_DEFINITIONS[normalized] ?? null;
+}
+
+export function isHighDemandDay(shiftCode?: string, date: Date = new Date()): boolean {
+  const def = getShiftDefinition(shiftCode);
+  const dayOfWeek = date.getDay();
+  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+  return Boolean(def?.isHighDemand || isWeekend);
+}
+
+export function formatMonthKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function createSampleSchedules(month: string): EmployeeSchedule[] {
+  return [
+    {
+      id: `sched-julio-${month}`,
+      employeeName: 'Julio Sánchez',
+      isPrimaryUser: true,
+      month,
+      days: {
+        1: '2', 2: '2', 3: 'L', 4: 'B1', 5: 'C1', 6: '2', 7: 'L',
+        8: 'A', 9: 'A', 10: '1', 11: 'B1', 12: 'C3', 13: 'L', 14: '2',
+        15: '2', 16: '3', 17: 'L', 18: 'C1', 19: 'B1', 20: 'D', 21: 'L',
+        22: 'A', 23: '2', 24: 'C1', 25: 'FI', 26: 'B1', 27: 'L', 28: '3',
+        29: '2', 30: '1', 31: 'A',
+      },
+    },
+    {
+      id: `sched-catalina-${month}`,
+      employeeName: 'Catalina Mardones',
+      isPrimaryUser: false,
+      month,
+      days: {
+        1: 'A', 2: 'B1', 3: 'C1', 4: 'L', 5: '2', 6: 'C3', 7: 'A',
+        8: 'L', 9: '1', 10: '2', 11: 'C1', 12: 'B1', 13: '3', 14: 'L',
+        15: 'A', 16: 'B1', 17: '2', 18: 'L', 19: 'C3', 20: '1', 21: 'A',
+        22: 'L', 23: 'D', 24: 'B1', 25: 'FI', 26: 'L', 27: '2', 28: 'A',
+        29: 'C1', 30: '3', 31: 'L',
+      },
+    },
+    {
+      id: `sched-matias-${month}`,
+      employeeName: 'Matías Rojas',
+      isPrimaryUser: false,
+      month,
+      days: {
+        1: 'L', 2: 'A', 3: '2', 4: '3', 5: 'B1', 6: 'L', 7: 'C1',
+        8: '2', 9: 'L', 10: 'C3', 11: '1', 12: 'A', 13: '2', 14: 'B1',
+        15: 'L', 16: '1', 17: '3', 18: '2', 19: 'L', 20: 'C1', 21: 'B1',
+        22: '3', 23: 'L', 24: 'A', 25: 'FI', 26: '2', 27: 'C3', 28: 'L',
+        29: '1', 30: 'D', 31: '2',
+      },
+    },
+    {
+      id: `sched-valentina-${month}`,
+      employeeName: 'Valentina Paredes',
+      isPrimaryUser: false,
+      month,
+      days: {
+        1: '1', 2: 'C1', 3: 'B1', 4: '2', 5: 'L', 6: 'A', 7: '3',
+        8: 'LM', 9: 'LM', 10: 'L', 11: '2', 12: '1', 13: 'C1', 14: 'L',
+        15: 'D', 16: '2', 17: 'A', 18: 'B1', 19: '2', 20: 'L', 21: 'C3',
+        22: '1', 23: '3', 24: 'L', 25: 'FI', 26: 'A', 27: '2', 28: 'B1',
+        29: 'L', 30: 'C1', 31: '3',
+      },
+    },
+  ];
+}
+
+export const DEFAULT_CATEGORIES = [
+  'Abarrotes',
+  'Bebidas',
+  'Lácteos',
+  'Limpieza',
+  'Desayuno',
+  'Congelados',
+  'Snacks',
+];
+
+export function createSampleProducts(nowIso: string = new Date().toISOString()): Product[] {
+  return [
+    {
+      id: 'prod-arroz-1kg',
+      barcode: '7801610001014',
+      name: 'Arroz Grado 1 Miraflores 1kg',
+      category: 'Abarrotes',
+      unitsPerBox: 10,
+      stockInitial: 30,
+      stockIncoming: 10,
+      stockCurrent: 8,
+      stockMin: 12,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-aceite-900',
+      barcode: '7802900004512',
+      name: 'Aceite Vegetal Chef 900ml',
+      category: 'Abarrotes',
+      unitsPerBox: 12,
+      stockInitial: 24,
+      stockIncoming: 0,
+      stockCurrent: 0,
+      stockMin: 8,
+      hadStockout: true,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-fideos-400',
+      barcode: '7801610002226',
+      name: 'Spaghetti N°5 Carozzi 400g',
+      category: 'Abarrotes',
+      unitsPerBox: 20,
+      stockInitial: 40,
+      stockIncoming: 0,
+      stockCurrent: 26,
+      stockMin: 10,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-cocacola-15l',
+      barcode: '7801620005019',
+      name: 'Coca-Cola Original 1.5L',
+      category: 'Bebidas',
+      unitsPerBox: 6,
+      stockInitial: 36,
+      stockIncoming: 12,
+      stockCurrent: 9,
+      stockMin: 12,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-agua-16l',
+      barcode: '7801620010020',
+      name: 'Agua Mineral Cachantun Sin Gas 1.6L',
+      category: 'Bebidas',
+      unitsPerBox: 6,
+      stockInitial: 24,
+      stockIncoming: 0,
+      stockCurrent: 18,
+      stockMin: 8,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-leche-1l',
+      barcode: '7802920001105',
+      name: 'Leche Entera Colun 1L',
+      category: 'Lácteos',
+      unitsPerBox: 12,
+      stockInitial: 48,
+      stockIncoming: 0,
+      stockCurrent: 11,
+      stockMin: 15,
+      hadStockout: true,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-yogurt-batido',
+      barcode: '7802920003314',
+      name: 'Yogurt Batido Frutilla Soprole 120g',
+      category: 'Lácteos',
+      unitsPerBox: 24,
+      stockInitial: 48,
+      stockIncoming: 24,
+      stockCurrent: 40,
+      stockMin: 16,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-cloro-1l',
+      barcode: '7804610007718',
+      name: 'Cloro Tradicional Clorox 1L',
+      category: 'Limpieza',
+      unitsPerBox: 12,
+      stockInitial: 18,
+      stockIncoming: 0,
+      stockCurrent: 5,
+      stockMin: 6,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+    {
+      id: 'prod-detergente-3l',
+      barcode: '7804610008821',
+      name: 'Detergente Líquido Omo 3L',
+      category: 'Limpieza',
+      unitsPerBox: 4,
+      stockInitial: 12,
+      stockIncoming: 0,
+      stockCurrent: 7,
+      stockMin: 4,
+      hadStockout: false,
+      updatedAt: nowIso,
+    },
+  ];
+}
