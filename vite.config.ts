@@ -1,8 +1,14 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-function lightweightPwaPlugin(): Plugin {
+function normalizeBasePath(raw?: string): string {
+  if (!raw || raw === '/') return '/';
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
+function lightweightPwaPlugin(basePath: string): Plugin {
   const manifest = {
     name: 'Stock & Turnos — Sala y Bodega',
     short_name: 'StockTurnos',
@@ -11,17 +17,18 @@ function lightweightPwaPlugin(): Plugin {
     background_color: '#0f172a',
     display: 'standalone',
     orientation: 'portrait',
-    start_url: '/',
+    start_url: basePath,
+    scope: basePath,
     lang: 'es-CL',
     icons: [
       {
-        src: '/icon-192.png',
+        src: `${basePath}icon-192.png`,
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icon-512.png',
+        src: `${basePath}icon-512.png`,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any maskable',
@@ -35,17 +42,18 @@ function lightweightPwaPlugin(): Plugin {
     generateBundle(_, bundle) {
       const builtFiles = Object.keys(bundle)
         .filter((f) => /\.(js|css|html|svg|png|woff2)$/.test(f))
-        .map((f) => `/${f}`);
+        .map((f) => `${basePath}${f}`);
 
+      const indexUrl = `${basePath}index.html`;
       const precacheUrls = Array.from(
         new Set([
-          '/',
-          '/index.html',
-          '/manifest.webmanifest',
-          '/favicon.svg',
-          '/apple-touch-icon.png',
-          '/icon-192.png',
-          '/icon-512.png',
+          basePath,
+          indexUrl,
+          `${basePath}manifest.webmanifest`,
+          `${basePath}favicon.svg`,
+          `${basePath}apple-touch-icon.png`,
+          `${basePath}icon-192.png`,
+          `${basePath}icon-512.png`,
           ...builtFiles,
         ])
       );
@@ -58,6 +66,7 @@ function lightweightPwaPlugin(): Plugin {
 
       const cacheVersion = `stock-turnos-${Date.now().toString(36)}`;
       const swSource = `const CACHE_NAME = ${JSON.stringify(cacheVersion)};
+const INDEX_URL = ${JSON.stringify(indexUrl)};
 const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
 
 self.addEventListener('install', (event) => {
@@ -85,10 +94,10 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((res) => {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy));
           return res;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match(INDEX_URL))
     );
     return;
   }
@@ -117,6 +126,11 @@ self.addEventListener('fetch', (event) => {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), lightweightPwaPlugin()],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, '.', '');
+  const basePath = normalizeBasePath(env.VITE_BASE_PATH);
+  return {
+    base: basePath,
+    plugins: [react(), tailwindcss(), lightweightPwaPlugin(basePath)],
+  };
 });
