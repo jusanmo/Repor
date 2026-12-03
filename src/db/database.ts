@@ -6,7 +6,7 @@ import type {
   OrderHistory,
   Product,
 } from '../types/models';
-import { createSampleProducts, createSampleSchedules, formatMonthKey } from '../data/shifts';
+import { createRealSchedules } from '../data/shifts';
 import { buildOrderItems, normalizeBarcode } from '../utils/inventory';
 
 class StockTurnosDB extends Dexie {
@@ -23,6 +23,31 @@ class StockTurnosDB extends Dexie {
       schedules: 'id, month, employeeName, [employeeName+month]',
       meta: 'key',
     });
+    this.version(2)
+      .stores({
+        products: 'id, &barcode, name, updatedAt',
+        orderHistory: 'id, closedAt',
+        schedules: 'id, month, employeeName, [employeeName+month]',
+        meta: 'key',
+      })
+      .upgrade((tx) =>
+        tx
+          .table('products')
+          .toCollection()
+          .modify((p: Record<string, unknown>) => {
+            if (typeof p.warehouseUnits !== 'number') {
+              p.warehouseUnits = Math.max(0, Number(p.stockCurrent) || 0);
+            }
+            if (typeof p.pulledInCycle !== 'number') {
+              p.pulledInCycle = 0;
+            }
+            delete p.category;
+            delete p.stockInitial;
+            delete p.stockIncoming;
+            delete p.stockCurrent;
+            delete p.stockMin;
+          })
+      );
   }
 }
 
@@ -33,21 +58,15 @@ let seedPromise: Promise<void> | null = null;
 export function ensureDatabaseSeeded(): Promise<void> {
   if (!seedPromise) {
     seedPromise = (async () => {
-      const seeded = await db.meta.get('seeded_v1');
-      if (seeded) return;
+      const seededV3 = await db.meta.get('seeded_v3_julio');
+      if (seededV3) return;
 
-      const existingCount = await db.products.count();
-      const existingSchedules = await db.schedules.count();
-      const currentMonth = formatMonthKey();
+      const realSchedules = createRealSchedules();
 
-      await db.transaction('rw', db.products, db.schedules, db.meta, async () => {
-        if (existingCount === 0) {
-          await db.products.bulkPut(createSampleProducts());
-        }
-        if (existingSchedules === 0) {
-          await db.schedules.bulkPut(createSampleSchedules(currentMonth));
-        }
-        await db.meta.put({ key: 'seeded_v1', value: new Date().toISOString() });
+      await db.transaction('rw', db.schedules, db.meta, async () => {
+        await db.schedules.clear();
+        await db.schedules.bulkPut(realSchedules);
+        await db.meta.put({ key: 'seeded_v3_julio', value: new Date().toISOString() });
       });
     })();
   }
@@ -68,19 +87,18 @@ export async function upsertProduct(
 
   const existingByBarcode = await db.products.where('barcode').equals(cleanBarcode).first();
   if (existingByBarcode && existingByBarcode.id !== input.id) {
-    throw new Error(`Ya existe un producto con el código ${cleanBarcode}: "${existingByBarcode.name}".`);
+    throw new Error(
+      `Ya existe un producto con el código ${cleanBarcode}: "${existingByBarcode.name}".`
+    );
   }
 
   const product: Product = {
     id: input.id ?? crypto.randomUUID(),
     barcode: cleanBarcode,
     name: cleanName,
-    category: input.category.trim() || 'Abarrotes',
     unitsPerBox: Math.max(1, Math.floor(Number(input.unitsPerBox) || 1)),
-    stockInitial: Math.max(0, Number(input.stockInitial) || 0),
-    stockIncoming: Math.max(0, Number(input.stockIncoming) || 0),
-    stockCurrent: Math.max(0, Number(input.stockCurrent) || 0),
-    stockMin: Math.max(0, Number(input.stockMin) || 0),
+    warehouseUnits: Math.max(0, Math.floor(Number(input.warehouseUnits) || 0)),
+    pulledInCycle: Math.max(0, Math.floor(Number(input.pulledInCycle) || 0)),
     hadStockout: Boolean(input.hadStockout),
     updatedAt: new Date().toISOString(),
   };
@@ -89,30 +107,37 @@ export async function upsertProduct(
   return product;
 }
 
-export async function updateProductStock(
+/**
+ * Records a warehouse pull (sacar mercadería de bodega hacia sala) or
+ * adjusts warehouse stock directly.
+ */
+export async function recordWarehousePull(
   productId: string,
-  patch: {
-    stockCurrent?: number;
-    addIncoming?: number;
+  options: {
+    /** Units actually consumed/placed on shelf (deducted from warehouseUnits and added to pulledInCycle) */
+    usedUnits?: number;
+    /** Direct override for warehouseUnits when auditing/receiving boxes */
+    setWarehouseUnits?: number;
     hadStockout?: boolean;
-    stockMin?: number;
   }
 ): Promise<void> {
   await db.transaction('rw', db.products, async () => {
     const prod = await db.products.get(productId);
     if (!prod) throw new Error('Producto no encontrado');
 
-    const nextIncoming =
-      patch.addIncoming !== undefined
-        ? Math.max(0, prod.stockIncoming + patch.addIncoming)
-        : prod.stockIncoming;
+    const used = Math.max(0, Math.floor(options.usedUnits ?? 0));
+    const nextWarehouse =
+      options.setWarehouseUnits !== undefined
+        ? Math.max(0, Math.floor(options.setWarehouseUnits))
+        : Math.max(0, prod.warehouseUnits - used);
+
+    const nextPulled = prod.pulledInCycle + used;
 
     await db.products.update(productId, {
-      stockCurrent:
-        patch.stockCurrent !== undefined ? Math.max(0, patch.stockCurrent) : prod.stockCurrent,
-      stockIncoming: nextIncoming,
-      hadStockout: patch.hadStockout !== undefined ? patch.hadStockout : prod.hadStockout,
-      stockMin: patch.stockMin !== undefined ? Math.max(0, patch.stockMin) : prod.stockMin,
+      warehouseUnits: nextWarehouse,
+      pulledInCycle: nextPulled,
+      hadStockout:
+        options.hadStockout !== undefined ? options.hadStockout : prod.hadStockout,
       updatedAt: new Date().toISOString(),
     });
   });
@@ -143,8 +168,7 @@ export async function closeOrderCycle(
 
     const updatedProducts = products.map((p) => ({
       ...p,
-      stockInitial: p.stockCurrent,
-      stockIncoming: 0,
+      pulledInCycle: 0,
       hadStockout: false,
       updatedAt: nowIso,
     }));
@@ -213,6 +237,14 @@ export async function importMonthSchedules(
   });
 }
 
+export async function saveSchedulePhoto(month: string, dataUrl: string): Promise<void> {
+  await db.meta.put({ key: `schedule_photo_${month}`, value: dataUrl });
+}
+
+export async function deleteSchedulePhoto(month: string): Promise<void> {
+  await db.meta.delete(`schedule_photo_${month}`);
+}
+
 export async function exportFullBackup(): Promise<FullBackupPayload> {
   const nowIso = new Date().toISOString();
   const [products, orderHistory, schedules, meta] = await Promise.all([
@@ -225,7 +257,7 @@ export async function exportFullBackup(): Promise<FullBackupPayload> {
   await db.meta.put({ key: 'lastBackupAt', value: nowIso });
 
   return {
-    version: 1,
+    version: 2,
     exportedAt: nowIso,
     products,
     orderHistory,
@@ -251,13 +283,30 @@ export async function importFullBackup(rawJson: string): Promise<{
 
   const orderHistory = Array.isArray(parsed.orderHistory) ? parsed.orderHistory : [];
 
+  const normalizedProducts: Product[] = parsed.products.map((raw) => {
+    const r = raw as Product & { stockCurrent?: number };
+    return {
+      id: r.id,
+      barcode: normalizeBarcode(r.barcode),
+      name: r.name,
+      unitsPerBox: Math.max(1, Math.floor(Number(r.unitsPerBox) || 1)),
+      warehouseUnits: Math.max(
+        0,
+        Math.floor(Number(r.warehouseUnits ?? r.stockCurrent) || 0)
+      ),
+      pulledInCycle: Math.max(0, Math.floor(Number(r.pulledInCycle) || 0)),
+      hadStockout: Boolean(r.hadStockout),
+      updatedAt: r.updatedAt || new Date().toISOString(),
+    };
+  });
+
   await db.transaction('rw', db.products, db.orderHistory, db.schedules, db.meta, async () => {
     await db.products.clear();
     await db.orderHistory.clear();
     await db.schedules.clear();
 
-    if (parsed.products && parsed.products.length > 0) {
-      await db.products.bulkPut(parsed.products);
+    if (normalizedProducts.length > 0) {
+      await db.products.bulkPut(normalizedProducts);
     }
     if (orderHistory.length > 0) {
       await db.orderHistory.bulkPut(orderHistory);
@@ -265,12 +314,12 @@ export async function importFullBackup(rawJson: string): Promise<{
     if (parsed.schedules && parsed.schedules.length > 0) {
       await db.schedules.bulkPut(parsed.schedules);
     }
-    await db.meta.put({ key: 'seeded_v1', value: new Date().toISOString() });
+    await db.meta.put({ key: 'seeded_v3_julio', value: new Date().toISOString() });
     await db.meta.put({ key: 'lastBackupAt', value: new Date().toISOString() });
   });
 
   return {
-    productsCount: parsed.products.length,
+    productsCount: normalizedProducts.length,
     schedulesCount: parsed.schedules.length,
     historyCount: orderHistory.length,
   };

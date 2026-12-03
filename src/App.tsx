@@ -1,12 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { WifiOff } from 'lucide-react';
+import { HelpCircle, WifiOff } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CalendarTab } from './components/CalendarTab';
 import { DashboardTab } from './components/DashboardTab';
 import { OrdersTab } from './components/OrdersTab';
 import { ProductFormModal } from './components/ProductFormModal';
 import { StockQuickSheet } from './components/StockQuickSheet';
+import { TutorialModal, type TutorialTopicId } from './components/TutorialModal';
 import { db, ensureDatabaseSeeded } from './db/database';
 import type { AppTab, Product } from './types/models';
 import { calculateProductMetrics } from './utils/inventory';
@@ -21,6 +22,11 @@ export function App() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [selectedPersonName, setSelectedPersonName] = useState<string>('');
+  const [tutorialState, setTutorialState] = useState<{
+    open: boolean;
+    topic: TutorialTopicId;
+  }>({ open: false, topic: 'overview' });
 
   const [quickEditProduct, setQuickEditProduct] = useState<Product | null>(null);
   const [formModalState, setFormModalState] = useState<{
@@ -71,33 +77,53 @@ export function App() {
     orders: 'Pedido & Respaldo',
   };
 
+  const defaultTopicByTab: Record<AppTab, TutorialTopicId> = {
+    dashboard: 'overview',
+    scanner: 'products',
+    calendar: 'photo',
+    orders: 'orders',
+  };
+
   return (
     <div className="app-shell flex flex-col bg-slate-950 text-slate-100">
-      {/* Compact Header */}
+      {/* Sticky Header */}
       <header className="sticky top-0 z-30 border-b border-slate-900 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-lg items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2">
-            <div className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" />
             <h1 className="text-base font-extrabold tracking-tight text-white">
               {tabTitles[activeTab]}
             </h1>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              isOnline
-                ? 'bg-slate-900 text-slate-400'
-                : 'bg-amber-500/15 text-amber-300'
-            }`}
-          >
-            {!isOnline && <WifiOff className="h-3 w-3" />}
-            {isOnline ? 'Local-First' : 'Modo Offline'}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setTutorialState({ open: true, topic: defaultTopicByTab[activeTab] })
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-emerald-300 transition-colors hover:border-emerald-500/40"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              Tutorial
+            </button>
+
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                isOnline
+                  ? 'bg-slate-900 text-slate-400'
+                  : 'bg-amber-500/15 text-amber-300'
+              }`}
+            >
+              {!isOnline && <WifiOff className="h-3 w-3" />}
+              {isOnline ? 'Local-First' : 'Offline'}
+            </span>
+          </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-28 pt-4">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 pb-28 pt-4">
         {!seeded ? (
           <div className="py-16 text-center text-sm text-slate-400">
             Cargando base local...
@@ -114,39 +140,57 @@ export function App() {
                   setFormModalState({ open: true, product: null, prefilledBarcode: '' })
                 }
                 onNavigateTab={setActiveTab}
+                onInspectPersonSchedule={(name) => {
+                  setSelectedPersonName(name);
+                  setActiveTab('calendar');
+                }}
+                onOpenTutorial={(topic) => setTutorialState({ open: true, topic })}
               />
             )}
 
             {activeTab === 'scanner' && (
-              <Suspense
-                fallback={
-                  <div className="rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center text-sm text-slate-400">
-                    Cargando módulo de cámara...
-                  </div>
-                }
-              >
-                <ScannerTab
-                  isPaused={Boolean(quickEditProduct) || formModalState.open}
-                  onProductFound={(p) => setQuickEditProduct(p)}
-                  onProductMissing={(barcode) =>
-                    setFormModalState({
-                      open: true,
-                      product: null,
-                      prefilledBarcode: barcode,
-                    })
+              <div className="mx-auto max-w-lg">
+                <Suspense
+                  fallback={
+                    <div className="rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center text-sm text-slate-400">
+                      Cargando módulo de cámara...
+                    </div>
                   }
-                />
-              </Suspense>
+                >
+                  <ScannerTab
+                    isPaused={
+                      Boolean(quickEditProduct) || formModalState.open || tutorialState.open
+                    }
+                    onProductFound={(p) => setQuickEditProduct(p)}
+                    onProductMissing={(barcode) =>
+                      setFormModalState({
+                        open: true,
+                        product: null,
+                        prefilledBarcode: barcode,
+                      })
+                    }
+                  />
+                </Suspense>
+              </div>
             )}
 
-            {activeTab === 'calendar' && <CalendarTab schedules={schedules} />}
+            {activeTab === 'calendar' && (
+              <CalendarTab
+                schedules={schedules}
+                selectedEmployeeName={selectedPersonName}
+                onSelectEmployeeName={setSelectedPersonName}
+                onOpenTutorial={(topic) => setTutorialState({ open: true, topic })}
+              />
+            )}
 
             {activeTab === 'orders' && (
-              <OrdersTab
-                products={products}
-                orderHistory={orderHistory}
-                lastBackupAt={lastBackupMeta?.value}
-              />
+              <div className="mx-auto max-w-2xl">
+                <OrdersTab
+                  products={products}
+                  orderHistory={orderHistory}
+                  lastBackupAt={lastBackupMeta?.value}
+                />
+              </div>
             )}
           </>
         )}
@@ -180,6 +224,15 @@ export function App() {
           prefilledBarcode={formModalState.prefilledBarcode}
           onClose={() => setFormModalState({ open: false })}
           onSaved={() => setFormModalState({ open: false })}
+        />
+      )}
+
+      {/* On-Demand Tutorial Modal (only opens when user clicks Tutorial / Ayuda) */}
+      {tutorialState.open && (
+        <TutorialModal
+          initialTopic={tutorialState.topic}
+          onClose={() => setTutorialState((s) => ({ ...s, open: false }))}
+          onNavigate={setActiveTab}
         />
       )}
     </div>

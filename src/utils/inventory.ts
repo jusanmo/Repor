@@ -12,39 +12,58 @@ export function normalizeBarcode(raw: string): string {
   return raw.trim().replace(/\s+/g, '');
 }
 
+/**
+ * Calculates warehouse-pull replenishment metrics:
+ * - Safety minimum is always 1 full box (= unitsPerBox units).
+ * - Adjusted consumption = pulledInCycle (or +20% if hadStockout).
+ * - Suggested order = max(0, (adjustedPulled + 1 box) - warehouseUnits).
+ */
 export function calculateProductMetrics(product: Product): ProductMetrics {
   const safeUnitsPerBox = Math.max(1, Math.floor(Number(product.unitsPerBox) || 1));
-  const stockInitial = Math.max(0, Number(product.stockInitial) || 0);
-  const stockIncoming = Math.max(0, Number(product.stockIncoming) || 0);
-  const stockCurrent = Math.max(0, Number(product.stockCurrent) || 0);
-  const stockMin = Math.max(0, Number(product.stockMin) || 0);
+  const warehouseUnits = Math.max(0, Math.floor(Number(product.warehouseUnits) || 0));
+  const pulledInCycle = Math.max(0, Math.floor(Number(product.pulledInCycle) || 0));
 
-  const rawDiff = stockInitial + stockIncoming - stockCurrent;
-  const estimatedSales = Math.max(0, rawDiff);
-  const hasCountSurplus = rawDiff < 0;
+  const safetyMinUnits = safeUnitsPerBox; // Always 1 box safety minimum
+  const adjustedPulledUnits = product.hadStockout
+    ? Math.ceil(pulledInCycle * STOCKOUT_MULTIPLIER)
+    : pulledInCycle;
 
-  const adjustedSales = product.hadStockout
-    ? Math.ceil(estimatedSales * STOCKOUT_MULTIPLIER)
-    : estimatedSales;
-
-  const suggestedOrderUnits = Math.max(0, adjustedSales + stockMin - stockCurrent);
+  const suggestedOrderUnits = Math.max(
+    0,
+    adjustedPulledUnits + safetyMinUnits - warehouseUnits
+  );
   const suggestedOrderBoxes =
     suggestedOrderUnits > 0 ? Math.ceil(suggestedOrderUnits / safeUnitsPerBox) : 0;
 
-  const isCritical =
-    product.hadStockout ||
-    stockCurrent === 0 ||
-    (stockMin > 0 && stockCurrent <= stockMin);
+  const warehouseBoxesWhole = Math.floor(warehouseUnits / safeUnitsPerBox);
+  const warehouseLooseUnits = warehouseUnits % safeUnitsPerBox;
+
+  const isCritical = product.hadStockout || warehouseUnits <= safetyMinUnits;
 
   return {
-    estimatedSales,
-    adjustedSales,
+    safetyMinUnits,
+    adjustedPulledUnits,
     suggestedOrderUnits,
     suggestedOrderBoxes,
-    hasCountSurplus,
+    warehouseBoxesWhole,
+    warehouseLooseUnits,
     isCritical,
     needsOrder: suggestedOrderUnits > 0,
   };
+}
+
+/**
+ * Formats warehouse units in natural boxes + loose units (e.g. "2 cj + 4 un").
+ */
+export function formatWarehouseStock(warehouseUnits: number, unitsPerBox: number): string {
+  const safePerBox = Math.max(1, Math.floor(unitsPerBox || 1));
+  const total = Math.max(0, Math.floor(warehouseUnits || 0));
+  if (safePerBox === 1) return `${total} un`;
+  const boxes = Math.floor(total / safePerBox);
+  const loose = total % safePerBox;
+  if (boxes === 0) return `${loose} un`;
+  if (loose === 0) return `${boxes} cj`;
+  return `${boxes} cj + ${loose} un`;
 }
 
 export function isSameLocalDay(isoString: string, reference: Date = new Date()): boolean {
@@ -74,14 +93,10 @@ export function buildOrderItems(
         productId: product.id,
         barcode: product.barcode,
         name: product.name,
-        category: product.category,
         unitsPerBox: Math.max(1, Math.floor(product.unitsPerBox || 1)),
-        stockInitial: product.stockInitial,
-        stockIncoming: product.stockIncoming,
-        stockCurrent: product.stockCurrent,
-        stockMin: product.stockMin,
+        warehouseUnits: Math.max(0, Math.floor(product.warehouseUnits || 0)),
+        pulledInCycle: Math.max(0, Math.floor(product.pulledInCycle || 0)),
         hadStockout: product.hadStockout,
-        estimatedSales: m.estimatedSales,
         suggestedOrderUnits: m.suggestedOrderUnits,
         suggestedOrderBoxes: m.suggestedOrderBoxes,
         orderedBoxes,
@@ -106,15 +121,7 @@ export function formatWhatsAppOrder(
     return `📦 *PEDIDO SUGERIDO (${dateStr})*\nSin productos pendientes por pedir.`;
   }
 
-  const grouped = new Map<string, OrderHistoryItem[]>();
-  for (const item of items) {
-    const cat = item.category || 'Sin Pasillo';
-    const list = grouped.get(cat) ?? [];
-    list.push(item);
-    grouped.set(cat, list);
-  }
-
-  const lines: string[] = [`📦 *PEDIDO DE REPOSICIÓN — ${dateStr}*`];
+  const lines: string[] = [`📦 *PEDIDO DE BODEGA — ${dateStr}*`];
   if (options?.note?.trim()) {
     lines.push(`📝 ${options.note.trim()}`);
   }
@@ -123,26 +130,22 @@ export function formatWhatsAppOrder(
   let totalBoxes = 0;
   let totalUnits = 0;
 
-  for (const [category, catItems] of Array.from(grouped.entries()).sort((a, b) =>
-    a[0].localeCompare(b[0])
-  )) {
-    lines.push(`*▸ ${category.toUpperCase()}*`);
-    for (const item of catItems.sort((a, b) => a.name.localeCompare(b.name))) {
-      const boxUnits = item.orderedBoxes * item.unitsPerBox;
-      totalBoxes += item.orderedBoxes;
-      totalUnits += item.unitsPerBox > 1 ? boxUnits : item.suggestedOrderUnits;
-      const boxPart =
-        item.unitsPerBox > 1
-          ? `${item.orderedBoxes} cj (${boxUnits} un)`
-          : `${item.orderedBoxes} un`;
-      const stockoutTag = item.hadStockout ? ' ⚠️QUIEBRE' : '';
-      lines.push(
-        `• ${item.name}: *${boxPart}* (Stock: ${item.stockCurrent} | Venta est: ${item.estimatedSales})${stockoutTag}`
-      );
-    }
-    lines.push('');
+  for (const item of [...items].sort((a, b) => a.name.localeCompare(b.name))) {
+    const boxUnits = item.orderedBoxes * item.unitsPerBox;
+    totalBoxes += item.orderedBoxes;
+    totalUnits += item.unitsPerBox > 1 ? boxUnits : item.suggestedOrderUnits;
+    const boxPart =
+      item.unitsPerBox > 1
+        ? `${item.orderedBoxes} cj (${boxUnits} un)`
+        : `${item.orderedBoxes} un`;
+    const stockoutTag = item.hadStockout ? ' ⚠️QUIEBRE' : '';
+    const bodegaStr = formatWarehouseStock(item.warehouseUnits, item.unitsPerBox);
+    lines.push(
+      `• ${item.name}: *${boxPart}* (Bodega: ${bodegaStr} | Sacado: ${item.pulledInCycle} un)${stockoutTag}`
+    );
   }
 
+  lines.push('');
   lines.push(`*Total:* ${items.length} productos | *${totalBoxes} cajas/bultos* (~${totalUnits} un)`);
   return lines.join('\n');
 }
@@ -157,16 +160,13 @@ function csvEscape(value: string | number | boolean): string {
 
 export function generateOrderCsv(items: OrderHistoryItem[]): string {
   const headers = [
-    'Pasillo',
     'Codigo_Barras',
     'Producto',
-    'Stock_Inicial',
-    'Ingresos',
-    'Stock_Actual',
-    'Venta_Estimada',
-    'Stock_Minimo',
-    'Quiebre',
     'Unidades_x_Caja',
+    'Bodega_Actual_Un',
+    'Sacado_en_Ciclo_Un',
+    'Min_Seguridad_Un',
+    'Quiebre',
     'Pedido_Sugerido_Un',
     'Cajas_Sugeridas',
     'Cajas_A_Pedir',
@@ -174,16 +174,13 @@ export function generateOrderCsv(items: OrderHistoryItem[]): string {
 
   const rows = items.map((item) =>
     [
-      item.category,
       item.barcode,
       item.name,
-      item.stockInitial,
-      item.stockIncoming,
-      item.stockCurrent,
-      item.estimatedSales,
-      item.stockMin,
-      item.hadStockout ? 'SI' : 'NO',
       item.unitsPerBox,
+      item.warehouseUnits,
+      item.pulledInCycle,
+      item.unitsPerBox, // always 1 box safety minimum
+      item.hadStockout ? 'SI' : 'NO',
       item.suggestedOrderUnits,
       item.suggestedOrderBoxes,
       item.orderedBoxes,
@@ -192,7 +189,6 @@ export function generateOrderCsv(items: OrderHistoryItem[]): string {
       .join(',')
   );
 
-  // UTF-8 BOM so Excel opens tildes/ñ cleanly without manual import
   return '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
 }
 
@@ -203,7 +199,6 @@ export function parseScheduleText(
   const trimmed = rawText.trim();
   if (!trimmed) return [];
 
-  // Try JSON first
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     const parsed = JSON.parse(trimmed) as unknown;
     const list = Array.isArray(parsed) ? parsed : [parsed];
@@ -218,7 +213,6 @@ export function parseScheduleText(
       }));
   }
 
-  // CSV / TSV (e.g. copied from Excel: Nombre;1;2;3... or Nombre,2,2,L,B1...)
   const lines = trimmed
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -241,7 +235,6 @@ export function parseScheduleText(
     if (cols.length < 2) continue;
 
     const firstLower = cols[0].toLowerCase();
-    // Skip header line like "Nombre,1,2,3..."
     if (
       i === 0 &&
       (firstLower.includes('nombre') ||

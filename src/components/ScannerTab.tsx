@@ -286,7 +286,8 @@ export function ScannerTab({
           </button>
         </form>
         <p className="mt-2 text-[11px] text-slate-400">
-          Si el producto existe abre conteo rápido; si es nuevo, abre alta con el código listo.
+          Si ya existe abre salida de bodega; si es nuevo, busca su info en internet para que la
+          confirmes o la escribas tú.
         </p>
       </section>
     </div>

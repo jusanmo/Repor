@@ -1,4 +1,4 @@
-import type { EmployeeSchedule, Product, ShiftCode, ShiftDefinition } from '../types/models';
+import type { EmployeeSchedule, ShiftCode, ShiftDefinition } from '../types/models';
 
 export const SHIFT_DEFINITIONS: Record<ShiftCode, ShiftDefinition> = {
   A: {
@@ -147,191 +147,164 @@ export function formatMonthKey(date: Date = new Date()): string {
   return `${y}-${m}`;
 }
 
-export function createSampleSchedules(month: string): EmployeeSchedule[] {
-  return [
-    {
-      id: `sched-julio-${month}`,
-      employeeName: 'Julio Sánchez',
-      isPrimaryUser: true,
-      month,
-      days: {
-        1: '2', 2: '2', 3: 'L', 4: 'B1', 5: 'C1', 6: '2', 7: 'L',
-        8: 'A', 9: 'A', 10: '1', 11: 'B1', 12: 'C3', 13: 'L', 14: '2',
-        15: '2', 16: '3', 17: 'L', 18: 'C1', 19: 'B1', 20: 'D', 21: 'L',
-        22: 'A', 23: '2', 24: 'C1', 25: 'FI', 26: 'B1', 27: 'L', 28: '3',
-        29: '2', 30: '1', 31: 'A',
-      },
-    },
-    {
-      id: `sched-catalina-${month}`,
-      employeeName: 'Catalina Mardones',
-      isPrimaryUser: false,
-      month,
-      days: {
-        1: 'A', 2: 'B1', 3: 'C1', 4: 'L', 5: '2', 6: 'C3', 7: 'A',
-        8: 'L', 9: '1', 10: '2', 11: 'C1', 12: 'B1', 13: '3', 14: 'L',
-        15: 'A', 16: 'B1', 17: '2', 18: 'L', 19: 'C3', 20: '1', 21: 'A',
-        22: 'L', 23: 'D', 24: 'B1', 25: 'FI', 26: 'L', 27: '2', 28: 'A',
-        29: 'C1', 30: '3', 31: 'L',
-      },
-    },
-    {
-      id: `sched-matias-${month}`,
-      employeeName: 'Matías Rojas',
-      isPrimaryUser: false,
-      month,
-      days: {
-        1: 'L', 2: 'A', 3: '2', 4: '3', 5: 'B1', 6: 'L', 7: 'C1',
-        8: '2', 9: 'L', 10: 'C3', 11: '1', 12: 'A', 13: '2', 14: 'B1',
-        15: 'L', 16: '1', 17: '3', 18: '2', 19: 'L', 20: 'C1', 21: 'B1',
-        22: '3', 23: 'L', 24: 'A', 25: 'FI', 26: '2', 27: 'C3', 28: 'L',
-        29: '1', 30: 'D', 31: '2',
-      },
-    },
-    {
-      id: `sched-valentina-${month}`,
-      employeeName: 'Valentina Paredes',
-      isPrimaryUser: false,
-      month,
-      days: {
-        1: '1', 2: 'C1', 3: 'B1', 4: '2', 5: 'L', 6: 'A', 7: '3',
-        8: 'LM', 9: 'LM', 10: 'L', 11: '2', 12: '1', 13: 'C1', 14: 'L',
-        15: 'D', 16: '2', 17: 'A', 18: 'B1', 19: '2', 20: 'L', 21: 'C3',
-        22: '1', 23: '3', 24: 'L', 25: 'FI', 26: 'A', 27: '2', 28: 'B1',
-        29: 'L', 30: 'C1', 31: '3',
-      },
-    },
-  ];
+function rowToDays(tokens: string[]): Record<number, string> {
+  const out: Record<number, string> = {};
+  tokens.forEach((code, idx) => {
+    const clean = code.trim().toUpperCase();
+    if (clean) out[idx + 1] = clean;
+  });
+  return out;
 }
 
-export const DEFAULT_CATEGORIES = [
-  'Abarrotes',
-  'Bebidas',
-  'Lácteos',
-  'Limpieza',
-  'Desayuno',
-  'Congelados',
-  'Snacks',
+interface RawScheduleRow {
+  slug: string;
+  employeeName: string;
+  isPrimaryUser?: boolean;
+  dec: string[];
+  jan: string[];
+}
+
+/**
+ * Malla real transcrita exactamente desde la planilla impresa "dic-26"
+ * (incluye los días 1..31 de diciembre 2026 y 1..2 de enero 2027).
+ */
+const DECEMBER_2026_ROWS: RawScheduleRow[] = [
+  {
+    slug: 'catalina-mardones',
+    employeeName: 'Catalina Mardones',
+    dec: ['L','A','A','A','A','D','2','L','2','2','B1','B1','L','A','L','A','A','A','A','D','2','L','2','2','FI','B1','L','A','L','A','A'],
+    jan: ['FI','A'],
+  },
+  {
+    slug: 'angelica-r',
+    employeeName: 'ANGELICA R.',
+    dec: Array(31).fill('LM'),
+    jan: ['LM','LM'],
+  },
+  {
+    slug: 'esteban-zapata',
+    employeeName: 'Esteban Zapata',
+    dec: ['A','A','A','A','A','D','L','2','2','2','B1','B1','L','L','3','3','3','C1','C1','L','L','2','2','2','FI','B1','L','L','3','3','3'],
+    jan: ['FI','C1'],
+  },
+  {
+    slug: 'julio-ramirez-maldonado',
+    employeeName: 'Julio Ramirez Maldonado',
+    dec: ['A','A','L','A','A','D','2','2','2','L','B1','B1','L','A','A','A','L','A','A','D','2','2','2','L','FI','B1','L','A','A','A','L'],
+    jan: ['FI','A'],
+  },
+  {
+    slug: 'alvaro-campos',
+    employeeName: 'Alvaro Campos',
+    dec: [
+      'LM','LM','LM','LM','LM','LM','LM','LM','LM','LM','LM','LM','LM','LM','LM','LM',
+      'LM','LM','LM','LM','LM','LM','LM','LM','FI','LM','LM','LM','LM','LM','LM',
+    ],
+    jan: ['FI','LM'],
+  },
+  {
+    slug: 'guillermo-navarrete',
+    employeeName: 'Guillermo navarrete',
+    dec: ['A','A','L','A','A','D','2','2','2','L','B1','B1','L','2','A','A','L','A','A','D','2','2','2','L','FI','B1','L','A','A','A','L'],
+    jan: ['FI','A'],
+  },
+  {
+    slug: 'javier-villalobos',
+    employeeName: 'Javier Villalobos',
+    dec: ['A','L','A','A','A','D','2','2','L','2','B1','B1','L','L','A','L','A','A','A','D','2','2','L','2','FI','B1','L','A','A','L','A'],
+    jan: ['FI','A'],
+  },
+  {
+    slug: 'catalina-retamal',
+    employeeName: 'Catalina Retamal',
+    dec: ['A','A','A','A','A','D','L','2','2','2','B1','B1','L','L','A','A','A','A','A','D','L','2','2','2','FI','B1','L','L','A','A','A'],
+    jan: ['FI','A'],
+  },
+  {
+    slug: 'ruby-n',
+    employeeName: 'RUBY N.',
+    dec: ['B1','2','2','2','L','L','L','A','A','A','A','L','D','B1','B1','2','2','2','L','L','L','A','A','A','FI','L','D','B1','B1','2','2'],
+    jan: ['FI','L'],
+  },
+  {
+    slug: 'rogger-rojas',
+    employeeName: 'Rogger Rojas',
+    dec: ['B1','2','2','2','L','L','A','A','A','A','A','L','D','B1','B1','2','2','2','L','L','A','A','A','A','FI','L','D','B1','B1','2','2'],
+    jan: ['FI','L'],
+  },
+  {
+    slug: 'andrea-hernandez',
+    employeeName: 'ANDREA HERNANDEZ',
+    dec: ['LM','LM','LM','LM','B1','L','L','A','A','A','A','A','D','L','2','2','2','B1','B1','L','L','A','A','A','FI','A','D','L','2','2','2'],
+    jan: ['FI','B1'],
+  },
+  {
+    slug: 'araceli-salgado',
+    employeeName: 'ARACELI SALGADO',
+    dec: ['L','2','2','B1','B1','L','A','L','A','A','A','A','D','2','L','2','2','B1','B1','L','A','L','A','A','FI','A','D','2','L','2','2'],
+    jan: ['FI','B1'],
+  },
+  {
+    slug: 'bristela-albornoz',
+    employeeName: 'Bristela Albornoz',
+    dec: ['2','L','B1','B1','2','L','A','A','L','A','A','A','D','2','2','L','B1','B1','2','L','A','A','L','A','FI','A','D','2','2','L','B1'],
+    jan: ['FI','2'],
+  },
+  {
+    slug: 'marco-burgos',
+    employeeName: 'Marco Burgos',
+    dec: ['L','2','2','B1','B1','L','A','L','A','A','A','A','D','2','L','2','2','B1','B1','L','A','L','A','A','FI','A','D','2','L','2','2'],
+    jan: ['FI','B1'],
+  },
+  {
+    slug: 'jose-lara',
+    employeeName: 'Jose Lara',
+    dec: ['2','2','2','L','B1','L','3','3','3','C1','L','C1','L','B1','2','2','2','L','B1','L','3','3','3','C1','FI','C1','L','B1','2','2','2'],
+    jan: ['FI','B1'],
+  },
+  {
+    slug: 'patricia-yevenes',
+    employeeName: 'Patricia Yevenes',
+    dec: ['B1','2','2','2','L','L','L','A','A','A','A','L','D','B1','B1','2','2','2','L','L','L','A','A','A','FI','L','D','B1','B1','2','2'],
+    jan: ['FI','L'],
+  },
+  {
+    slug: 'julio-sanchez',
+    employeeName: 'Julio Sanchez',
+    isPrimaryUser: true,
+    dec: ['2','2','L','B1','B1','L','A','A','A','L','A','A','D','2','2','2','L','B1','B1','L','A','A','A','L','FI','A','D','2','2','2','L'],
+    jan: ['FI','B1'],
+  },
+  {
+    slug: 'isidora-gallardo',
+    employeeName: 'Isidora Gallardo',
+    dec: ['','','','','C3','C3','','','','','','C3','C3','','','','','','C3','C3','','','','','','C3','C3','','','',''],
+    jan: ['','C3'],
+  },
+  {
+    slug: 'neftali-albornoz',
+    employeeName: 'Neftali Albornoz',
+    dec: ['','','','','C3','C3','','','','','','C3','C3','','','','','','C3','C3','','','','','','C3','C3','','','',''],
+    jan: ['','C3'],
+  },
 ];
 
-export function createSampleProducts(nowIso: string = new Date().toISOString()): Product[] {
-  return [
-    {
-      id: 'prod-arroz-1kg',
-      barcode: '7801610001014',
-      name: 'Arroz Grado 1 Miraflores 1kg',
-      category: 'Abarrotes',
-      unitsPerBox: 10,
-      stockInitial: 30,
-      stockIncoming: 10,
-      stockCurrent: 8,
-      stockMin: 12,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-aceite-900',
-      barcode: '7802900004512',
-      name: 'Aceite Vegetal Chef 900ml',
-      category: 'Abarrotes',
-      unitsPerBox: 12,
-      stockInitial: 24,
-      stockIncoming: 0,
-      stockCurrent: 0,
-      stockMin: 8,
-      hadStockout: true,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-fideos-400',
-      barcode: '7801610002226',
-      name: 'Spaghetti N°5 Carozzi 400g',
-      category: 'Abarrotes',
-      unitsPerBox: 20,
-      stockInitial: 40,
-      stockIncoming: 0,
-      stockCurrent: 26,
-      stockMin: 10,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-cocacola-15l',
-      barcode: '7801620005019',
-      name: 'Coca-Cola Original 1.5L',
-      category: 'Bebidas',
-      unitsPerBox: 6,
-      stockInitial: 36,
-      stockIncoming: 12,
-      stockCurrent: 9,
-      stockMin: 12,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-agua-16l',
-      barcode: '7801620010020',
-      name: 'Agua Mineral Cachantun Sin Gas 1.6L',
-      category: 'Bebidas',
-      unitsPerBox: 6,
-      stockInitial: 24,
-      stockIncoming: 0,
-      stockCurrent: 18,
-      stockMin: 8,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-leche-1l',
-      barcode: '7802920001105',
-      name: 'Leche Entera Colun 1L',
-      category: 'Lácteos',
-      unitsPerBox: 12,
-      stockInitial: 48,
-      stockIncoming: 0,
-      stockCurrent: 11,
-      stockMin: 15,
-      hadStockout: true,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-yogurt-batido',
-      barcode: '7802920003314',
-      name: 'Yogurt Batido Frutilla Soprole 120g',
-      category: 'Lácteos',
-      unitsPerBox: 24,
-      stockInitial: 48,
-      stockIncoming: 24,
-      stockCurrent: 40,
-      stockMin: 16,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-cloro-1l',
-      barcode: '7804610007718',
-      name: 'Cloro Tradicional Clorox 1L',
-      category: 'Limpieza',
-      unitsPerBox: 12,
-      stockInitial: 18,
-      stockIncoming: 0,
-      stockCurrent: 5,
-      stockMin: 6,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-    {
-      id: 'prod-detergente-3l',
-      barcode: '7804610008821',
-      name: 'Detergente Líquido Omo 3L',
-      category: 'Limpieza',
-      unitsPerBox: 4,
-      stockInitial: 12,
-      stockIncoming: 0,
-      stockCurrent: 7,
-      stockMin: 4,
-      hadStockout: false,
-      updatedAt: nowIso,
-    },
-  ];
+export function createRealSchedules(): EmployeeSchedule[] {
+  const decSchedules: EmployeeSchedule[] = DECEMBER_2026_ROWS.map((row) => ({
+    id: `sched-${row.slug}-2026-12`,
+    employeeName: row.employeeName,
+    isPrimaryUser: Boolean(row.isPrimaryUser),
+    month: '2026-12',
+    days: rowToDays(row.dec),
+  }));
+
+  const janSchedules: EmployeeSchedule[] = DECEMBER_2026_ROWS.map((row) => ({
+    id: `sched-${row.slug}-2027-01`,
+    employeeName: row.employeeName,
+    isPrimaryUser: Boolean(row.isPrimaryUser),
+    month: '2027-01',
+    days: rowToDays(row.jan),
+  }));
+
+  return [...decSchedules, ...janSchedules];
 }

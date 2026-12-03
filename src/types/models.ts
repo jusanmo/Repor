@@ -20,7 +20,6 @@ export interface ShiftDefinition {
   hoursLabel: string;
   isWorkDay: boolean;
   isHighDemand: boolean;
-  /** Tailwind classes for calendar cell & badge */
   badgeClass: string;
   dotClass: string;
 }
@@ -29,22 +28,25 @@ export interface Product {
   id: string;
   barcode: string;
   name: string;
-  category: string;
   unitsPerBox: number;
-  stockInitial: number;
-  stockIncoming: number;
-  stockCurrent: number;
-  stockMin: number;
+  /** Total units currently remaining in warehouse (bodega) */
+  warehouseUnits: number;
+  /** Units pulled/consumed from warehouse to shelf during the active cycle */
+  pulledInCycle: number;
+  /** True if warehouse ran out before next order */
   hadStockout: boolean;
   updatedAt: string; // ISOString
 }
 
 export interface ProductMetrics {
-  estimatedSales: number;
-  adjustedSales: number;
+  /** Safety minimum is always 1 box (= unitsPerBox units) */
+  safetyMinUnits: number;
+  adjustedPulledUnits: number;
   suggestedOrderUnits: number;
   suggestedOrderBoxes: number;
-  hasCountSurplus: boolean;
+  warehouseBoxesWhole: number;
+  warehouseLooseUnits: number;
+  /** True when warehouse has <= 1 safety box remaining or had stockout */
   isCritical: boolean;
   needsOrder: boolean;
 }
@@ -53,14 +55,10 @@ export interface OrderHistoryItem {
   productId: string;
   barcode: string;
   name: string;
-  category: string;
   unitsPerBox: number;
-  stockInitial: number;
-  stockIncoming: number;
-  stockCurrent: number;
-  stockMin: number;
+  warehouseUnits: number;
+  pulledInCycle: number;
   hadStockout: boolean;
-  estimatedSales: number;
   suggestedOrderUnits: number;
   suggestedOrderBoxes: number;
   orderedBoxes: number;
@@ -91,7 +89,7 @@ export interface AppMeta {
 }
 
 export interface FullBackupPayload {
-  version: 1;
+  version: 2;
   exportedAt: string;
   products: Product[];
   orderHistory: OrderHistory[];

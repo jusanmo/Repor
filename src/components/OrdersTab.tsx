@@ -23,6 +23,7 @@ import {
 import type { OrderHistory, Product } from '../types/models';
 import {
   buildOrderItems,
+  formatWarehouseStock,
   formatWhatsAppOrder,
   generateOrderCsv,
 } from '../utils/inventory';
@@ -54,26 +55,20 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   const orderItems = useMemo(
-    () => buildOrderItems(products, boxOverrides),
+    () =>
+      buildOrderItems(products, boxOverrides).sort((a, b) => a.name.localeCompare(b.name)),
     [products, boxOverrides]
   );
-
-  const groupedByCategory = useMemo(() => {
-    const map = new Map<string, typeof orderItems>();
-    for (const item of orderItems) {
-      const list = map.get(item.category) ?? [];
-      list.push(item);
-      map.set(item.category, list);
-    }
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [orderItems]);
 
   const totals = useMemo(() => {
     let boxes = 0;
     let units = 0;
     for (const item of orderItems) {
       boxes += item.orderedBoxes;
-      units += item.unitsPerBox > 1 ? item.orderedBoxes * item.unitsPerBox : item.suggestedOrderUnits;
+      units +=
+        item.unitsPerBox > 1
+          ? item.orderedBoxes * item.unitsPerBox
+          : item.suggestedOrderUnits;
     }
     return { boxes, units, products: orderItems.length };
   }, [orderItems]);
@@ -96,7 +91,6 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
       await navigator.clipboard.writeText(text);
       showToast('Resumen copiado para WhatsApp');
     } catch {
-      // Fallback for restricted WebViews
       const ta = document.createElement('textarea');
       ta.value = text;
       document.body.appendChild(ta);
@@ -125,7 +119,7 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
       setBoxOverrides({});
       setCycleNote('');
       setConfirmClose(false);
-      showToast('Ciclo cerrado: historial guardado y contadores reiniciados');
+      showToast('Ciclo cerrado: historial guardado y salidas reiniciadas');
     } finally {
       setClosing(false);
     }
@@ -183,10 +177,11 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Lista de Pedido Sugerido
+              Pedido Sugerido (Mín. 1 caja en bodega)
             </p>
             <p className="mt-1 text-2xl font-extrabold text-white">
-              {totals.boxes} <span className="text-sm font-normal text-slate-400">cajas/bultos</span>
+              {totals.boxes}{' '}
+              <span className="text-sm font-normal text-slate-400">cajas/bultos</span>
             </p>
             <p className="text-xs text-slate-400">
               {totals.products} productos · ~{totals.units} unidades totales
@@ -204,7 +199,6 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
           )}
         </div>
 
-        {/* Quick Export Actions */}
         <div className="mt-4 grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -226,106 +220,99 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
         </div>
       </section>
 
-      {/* Order List Grouped by Category */}
-      {groupedByCategory.length === 0 ? (
+      {/* Order List */}
+      {orderItems.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
           <p className="text-sm font-medium text-slate-300">
             No hay productos pendientes por pedir en este ciclo.
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Escanea o actualiza el stock en sala para calcular la reposición.
+            Registra salidas de bodega cuando repongas sala para calcular automáticamente cuántas
+            cajas pedir.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {groupedByCategory.map(([category, items]) => (
-            <section
-              key={category}
-              className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90"
-            >
-              <div className="border-b border-slate-800 bg-slate-950/60 px-3.5 py-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  {category} ({items.length})
-                </h3>
-              </div>
+        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90">
+          <div className="border-b border-slate-800 bg-slate-950/60 px-3.5 py-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+              Productos por pedir ({orderItems.length})
+            </h3>
+          </div>
 
-              <div className="divide-y divide-slate-800/80">
-                {items.map((item) => (
-                  <div
-                    key={item.productId}
-                    className="flex items-center justify-between gap-2 px-3.5 py-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-bold text-white">{item.name}</p>
-                        {item.hadStockout && (
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-400">
-                        Venta est: <strong className="text-slate-200">{item.estimatedSales}</strong>{' '}
-                        · Stock: <strong className="text-slate-200">{item.stockCurrent}</strong> ·
-                        Sug: {item.suggestedOrderUnits}u
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          adjustBoxes(item.productId, item.orderedBoxes, -1)
-                        }
-                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-200 active:bg-slate-700"
-                        aria-label="Restar caja"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <div className="min-w-[54px] text-center">
-                        <p className="text-sm font-extrabold text-emerald-300">
-                          {item.orderedBoxes} {item.unitsPerBox > 1 ? 'cj' : 'un'}
-                        </p>
-                        {item.unitsPerBox > 1 && (
-                          <p className="text-[10px] text-slate-500">
-                            {item.orderedBoxes * item.unitsPerBox} un
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          adjustBoxes(item.productId, item.orderedBoxes, 1)
-                        }
-                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-200 active:bg-slate-700"
-                        aria-label="Sumar caja"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+          <div className="divide-y divide-slate-800/80">
+            {orderItems.map((item) => (
+              <div
+                key={item.productId}
+                className="flex items-center justify-between gap-2 px-3.5 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-bold text-white">{item.name}</p>
+                    {item.hadStockout && (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    )}
                   </div>
-                ))}
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Bodega:{' '}
+                    <strong className="text-slate-200">
+                      {formatWarehouseStock(item.warehouseUnits, item.unitsPerBox)}
+                    </strong>{' '}
+                    · Sacado:{' '}
+                    <strong className="text-slate-200">{item.pulledInCycle} un</strong>
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => adjustBoxes(item.productId, item.orderedBoxes, -1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-200 active:bg-slate-700"
+                    aria-label="Restar caja"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="min-w-[54px] text-center">
+                    <p className="text-sm font-extrabold text-emerald-300">
+                      {item.orderedBoxes} {item.unitsPerBox > 1 ? 'cj' : 'un'}
+                    </p>
+                    {item.unitsPerBox > 1 && (
+                      <p className="text-[10px] text-slate-500">
+                        {item.orderedBoxes * item.unitsPerBox} un
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => adjustBoxes(item.productId, item.orderedBoxes, 1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-200 active:bg-slate-700"
+                    aria-label="Sumar caja"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            </section>
-          ))}
-        </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Cycle Close Card */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
         <div className="flex items-center gap-2 text-white">
           <Lock className="h-4 w-4 text-amber-400" />
-          <h3 className="text-sm font-bold">Cierre de Ciclo (Aplicar Pedido)</h3>
+          <h3 className="text-sm font-bold">Cierre de Ciclo (Enviar Pedido)</h3>
         </div>
         <p className="mt-1 text-xs text-slate-400">
-          Guarda la foto de este pedido en el historial, fija{' '}
-          <code className="text-slate-200">Stock Inicial = Stock Actual</code> y reinicia ingresos y
-          quiebres para el nuevo período.
+          Guarda este pedido en el historial, mantiene tu stock actual en bodega y reinicia{' '}
+          <code className="text-slate-200">Sacado en ciclo = 0</code> y quiebres para el nuevo
+          período.
         </p>
 
         <input
           type="text"
           value={cycleNote}
           onChange={(e) => setCycleNote(e.target.value)}
-          placeholder="Nota opcional (ej. Pedido miércoles camión jueves)"
+          placeholder="Nota opcional (ej. Pedido miércoles)"
           className="mt-3 h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
         />
 
@@ -352,8 +339,8 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
             {closing
               ? 'Cerrando ciclo...'
               : confirmClose
-                ? 'Confirmar Cierre y Reiniciar Contadores'
-                : 'Cerrar Ciclo / Nuevo Turno'}
+                ? 'Confirmar Cierre y Reiniciar Ciclo'
+                : 'Cerrar Ciclo / Nuevo Período'}
           </button>
         </div>
       </section>

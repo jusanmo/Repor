@@ -24,7 +24,7 @@ export function BottomNav({
       aria-label="Navegación principal"
       className="fixed bottom-0 inset-x-0 z-40 border-t border-slate-800/90 bg-slate-950/95 backdrop-blur-md safe-bottom"
     >
-      <div className="mx-auto flex max-w-lg items-center justify-around px-2 pt-1.5">
+      <div className="mx-auto flex max-w-4xl items-center justify-around px-2 pt-1.5">
         <button
           type="button"
           onClick={() => onSelectTab('dashboard')}

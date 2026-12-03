@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Trash2, X } from 'lucide-react';
-import { DEFAULT_CATEGORIES } from '../data/shifts';
+import { useEffect, useState } from 'react';
+import { Check, Globe, Loader2, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import { db, upsertProduct } from '../db/database';
 import type { Product } from '../types/models';
+import { lookupBarcodeOnline, type OnlineProductInfo } from '../utils/barcodeLookup';
 
 interface ProductFormModalProps {
   initialProduct?: Product | null;
@@ -23,38 +23,71 @@ export function ProductFormModal({
 
   const [barcode, setBarcode] = useState(initialProduct?.barcode ?? prefilledBarcode);
   const [name, setName] = useState(initialProduct?.name ?? '');
-  const [category, setCategory] = useState(initialProduct?.category ?? DEFAULT_CATEGORIES[0]);
-  const [customCategory, setCustomCategory] = useState('');
-  const [unitsPerBox, setUnitsPerBox] = useState(String(initialProduct?.unitsPerBox ?? 1));
-  const [stockInitial, setStockInitial] = useState(String(initialProduct?.stockInitial ?? 0));
-  const [stockIncoming, setStockIncoming] = useState(String(initialProduct?.stockIncoming ?? 0));
-  const [stockCurrent, setStockCurrent] = useState(String(initialProduct?.stockCurrent ?? 0));
-  const [stockMin, setStockMin] = useState(String(initialProduct?.stockMin ?? 6));
+  const [unitsPerBox, setUnitsPerBox] = useState(String(initialProduct?.unitsPerBox ?? 12));
+
+  // For new products, allow entering initial warehouse stock in boxes or units
+  const [stockInputUnit, setStockInputUnit] = useState<'boxes' | 'units'>('boxes');
+  const [warehouseInput, setWarehouseInput] = useState(
+    isEditing ? String(initialProduct?.warehouseUnits ?? 0) : '1'
+  );
+  const [pulledInCycle, setPulledInCycle] = useState(
+    String(initialProduct?.pulledInCycle ?? 0)
+  );
   const [hadStockout, setHadStockout] = useState(initialProduct?.hadStockout ?? false);
+
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupResult, setLookupResult] = useState<OnlineProductInfo | null>(null);
+  const [lookupStatus, setLookupStatus] = useState<'idle' | 'found' | 'not_found'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const categories = Array.from(
-    new Set([...DEFAULT_CATEGORIES, ...(initialProduct?.category ? [initialProduct.category] : [])])
-  );
+  const parsedUnitsPerBox = Math.max(1, Math.floor(Number(unitsPerBox) || 1));
+  const parsedWarehouseValue = Math.max(0, Math.floor(Number(warehouseInput) || 0));
+  const totalWarehouseUnits = isEditing
+    ? parsedWarehouseValue
+    : stockInputUnit === 'boxes'
+      ? parsedWarehouseValue * parsedUnitsPerBox
+      : parsedWarehouseValue;
+
+  async function runOnlineLookup(codeToSearch: string) {
+    const clean = codeToSearch.trim();
+    if (clean.length < 6) return;
+    setLookupLoading(true);
+    setLookupResult(null);
+    setLookupStatus('idle');
+    try {
+      const info = await lookupBarcodeOnline(clean);
+      if (info) {
+        setLookupResult(info);
+        setLookupStatus('found');
+      } else {
+        setLookupStatus('not_found');
+      }
+    } finally {
+      setLookupLoading(false);
+    }
+  }
+
+  // Automatically query internet when opened with a new scanned/typed barcode
+  useEffect(() => {
+    if (!isEditing && prefilledBarcode.trim().length >= 6) {
+      void runOnlineLookup(prefilledBarcode);
+    }
+  }, [isEditing, prefilledBarcode]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSaving(true);
     try {
-      const chosenCategory = category === '__custom__' ? customCategory.trim() : category;
       const saved = await upsertProduct({
         id: initialProduct?.id,
         barcode,
         name,
-        category: chosenCategory || 'Abarrotes',
-        unitsPerBox: Math.max(1, Number(unitsPerBox) || 1),
-        stockInitial: Math.max(0, Number(stockInitial) || 0),
-        stockIncoming: Math.max(0, Number(stockIncoming) || 0),
-        stockCurrent: Math.max(0, Number(stockCurrent) || 0),
-        stockMin: Math.max(0, Number(stockMin) || 0),
+        unitsPerBox: parsedUnitsPerBox,
+        warehouseUnits: totalWarehouseUnits,
+        pulledInCycle: isEditing ? Math.max(0, Math.floor(Number(pulledInCycle) || 0)) : 0,
         hadStockout,
       });
       onSaved(saved);
@@ -77,15 +110,17 @@ export function ProductFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs sm:items-center">
-      <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-slate-800 bg-slate-900 p-5 safe-sheet-bottom">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-800 bg-slate-900 p-5 sm:rounded-3xl safe-sheet-bottom">
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-white">
               {isEditing ? 'Editar Producto' : 'Nuevo Producto'}
             </h2>
             <p className="text-xs text-slate-400">
-              {isEditing ? 'Actualiza ficha técnica y stock base' : 'Alta rápida para sala o bodega'}
+              {isEditing
+                ? 'Actualiza código, formato de caja o bodega'
+                : 'Registra el producto una vez y úsalo offline siempre'}
             </p>
           </div>
           <button
@@ -105,21 +140,83 @@ export function ProductFormModal({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {/* Barcode + Online Lookup Trigger */}
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Código de Barras / Interno *
+              Código de Barras *
             </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              required
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              placeholder="Ej. 7801610001014"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="Ej. 7801620005019"
+                className="h-11 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={lookupLoading || barcode.trim().length < 6}
+                onClick={() => void runOnlineLookup(barcode)}
+                className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-sky-300 hover:bg-slate-700 disabled:opacity-40"
+              >
+                {lookupLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search className="h-4 w-4" />
+                )}
+                Buscar
+              </button>
+            </div>
           </div>
 
+          {/* Online Lookup Preview Card */}
+          {lookupLoading && (
+            <div className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-xs text-sky-200">
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              <span>Buscando código en catálogo online...</span>
+            </div>
+          )}
+
+          {!lookupLoading && lookupStatus === 'found' && lookupResult && (
+            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                <Globe className="h-3.5 w-3.5" />
+                Encontrado en {lookupResult.source}
+              </div>
+              <p className="mt-1 text-sm font-bold text-white">{lookupResult.name}</p>
+              <div className="mt-2.5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setName(lookupResult.name);
+                    setLookupStatus('idle');
+                  }}
+                  className="flex h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-500 text-xs font-extrabold text-slate-950"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Usar esta info
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLookupStatus('idle')}
+                  className="h-9 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-300"
+                >
+                  Escribir manual
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!lookupLoading && lookupStatus === 'not_found' && (
+            <div className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-400">
+              No apareció en el catálogo online (o estás sin señal). Escribe el nombre abajo y
+              quedará guardado offline.
+            </div>
+          )}
+
+          {/* Product Name */}
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
               Nombre del Producto *
@@ -129,137 +226,155 @@ export function ProductFormModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. Arroz Grado 1 1kg"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+              placeholder="Ej. Coca-Cola 1.5L / Cloro 1L"
+              className="h-11 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">Pasillo</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-                <option value="__custom__">+ Otro pasillo...</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Unidades por Caja
-              </label>
+          {/* Units Per Box */}
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-300">
+              ¿Cuántas unidades trae la caja/fardo? *
+            </label>
+            <div className="flex items-center gap-2">
               <input
                 type="number"
                 inputMode="numeric"
                 min={1}
+                required
                 value={unitsPerBox}
                 onChange={(e) => setUnitsPerBox(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
+                className="h-11 w-28 rounded-xl border border-slate-700 bg-slate-950 px-3.5 font-bold text-white focus:border-emerald-500 focus:outline-none"
               />
+              <div className="flex flex-1 gap-1.5">
+                {[1, 6, 12, 24].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setUnitsPerBox(String(preset))}
+                    className={`h-11 flex-1 rounded-xl border text-xs font-bold transition-colors ${
+                      parsedUnitsPerBox === preset
+                        ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
+                        : 'border-slate-800 bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {category === '__custom__' && (
+          {/* Warehouse Stock */}
+          {!isEditing ? (
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Nombre del Pasillo / Familia
-              </label>
-              <input
-                type="text"
-                value={customCategory}
-                onChange={(e) => setCustomCategory(e.target.value)}
-                placeholder="Ej. Fiambrería"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
-              />
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-300">
+                  Stock actual en Bodega
+                </label>
+                <div className="flex rounded-lg bg-slate-950 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setStockInputUnit('boxes')}
+                    className={`rounded-md px-2.5 py-1 ${
+                      stockInputUnit === 'boxes'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    En Cajas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStockInputUnit('units')}
+                    className={`rounded-md px-2.5 py-1 ${
+                      stockInputUnit === 'units'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    En Unidades
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={warehouseInput}
+                  onChange={(e) => setWarehouseInput(e.target.value)}
+                  className="h-11 w-32 rounded-xl border border-emerald-500/50 bg-slate-950 px-3.5 font-bold text-emerald-300 focus:border-emerald-400 focus:outline-none"
+                />
+                <span className="text-xs text-slate-400">
+                  Total en bodega: <strong className="text-white">{totalWarehouseUnits} un</strong>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Bodega Actual (unidades)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={warehouseInput}
+                  onChange={(e) => setWarehouseInput(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-emerald-500/50 bg-slate-950 px-3.5 font-bold text-emerald-300 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Sacado este ciclo (un)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={pulledInCycle}
+                  onChange={(e) => setPulledInCycle(e.target.value)}
+                  className="h-11 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 text-white focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Stock Inicial
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={stockInitial}
-                onChange={(e) => setStockInitial(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Ingresos (Camión)
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={stockIncoming}
-                onChange={(e) => setStockIncoming(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Stock Actual (Góndola + Bod.)
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={stockCurrent}
-                onChange={(e) => setStockCurrent(e.target.value)}
-                className="w-full rounded-xl border border-emerald-500/60 bg-slate-950 px-3.5 py-2.5 font-semibold text-emerald-300 focus:border-emerald-400 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Stock Mínimo Seguridad
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={stockMin}
-                onChange={(e) => setStockMin(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-white focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
+          {/* Fixed 1-Box Safety Minimum Info */}
+          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs text-slate-300">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>
+              Mínimo de seguridad fijo: <strong className="text-white">1 caja</strong> (
+              {parsedUnitsPerBox} un) siempre en bodega.
+            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setHadStockout((v) => !v)}
-            className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left transition-colors ${
-              hadStockout
-                ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                : 'border-slate-800 bg-slate-950 text-slate-300'
-            }`}
-          >
-            <div>
-              <p className="text-sm font-semibold">Sufrió quiebre de stock</p>
-              <p className="text-xs opacity-75">Aplica +20% sugerido sobre venta estimada</p>
-            </div>
-            <span
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                hadStockout ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'
+          {isEditing && (
+            <button
+              type="button"
+              onClick={() => setHadStockout((v) => !v)}
+              className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                hadStockout
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                  : 'border-slate-800 bg-slate-950 text-slate-300'
               }`}
             >
-              {hadStockout ? 'SÍ' : 'NO'}
-            </span>
-          </button>
+              <div>
+                <p className="text-sm font-semibold">Sin stock en bodega (Quiebre)</p>
+                <p className="text-xs opacity-75">Aplica +20% sugerido en próximo pedido</p>
+              </div>
+              <span
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                  hadStockout ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {hadStockout ? 'SÍ' : 'NO'}
+              </span>
+            </button>
+          )}
 
           <div className="flex items-center gap-2 pt-2">
             {isEditing && (
