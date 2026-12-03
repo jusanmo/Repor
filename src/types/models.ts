@@ -97,4 +97,4 @@ export interface FullBackupPayload {
   meta?: AppMeta[];
 }
 
-export type AppTab = 'dashboard' | 'scanner' | 'calendar' | 'orders';
+export type AppTab = 'dashboard' | 'products' | 'scanner' | 'calendar' | 'orders';

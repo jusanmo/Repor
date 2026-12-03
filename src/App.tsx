@@ -4,6 +4,7 @@ import { HelpCircle, WifiOff } from 'lucide-react';
 import { BottomNav } from './components/BottomNav';
 import { CalendarTab } from './components/CalendarTab';
 import { DashboardTab } from './components/DashboardTab';
+import { MyProductsTab } from './components/MyProductsTab';
 import { OrdersTab } from './components/OrdersTab';
 import { ProductFormModal } from './components/ProductFormModal';
 import { StockQuickSheet } from './components/StockQuickSheet';
@@ -72,6 +73,7 @@ export function App() {
 
   const tabTitles: Record<AppTab, string> = {
     dashboard: 'Stock & Turnos',
+    products: 'Mis Productos (Bodega)',
     scanner: 'Escáner Rápido',
     calendar: 'Malla de Turnos',
     orders: 'Pedido & Respaldo',
@@ -79,6 +81,7 @@ export function App() {
 
   const defaultTopicByTab: Record<AppTab, TutorialTopicId> = {
     dashboard: 'overview',
+    products: 'products',
     scanner: 'products',
     calendar: 'photo',
     orders: 'orders',
@@ -144,6 +147,21 @@ export function App() {
                   setSelectedPersonName(name);
                   setActiveTab('calendar');
                 }}
+                onOpenTutorial={(topic) => setTutorialState({ open: true, topic })}
+              />
+            )}
+
+            {activeTab === 'products' && (
+              <MyProductsTab
+                products={products}
+                onSelectPull={(p) => setQuickEditProduct(p)}
+                onEditProduct={(p) =>
+                  setFormModalState({ open: true, product: p, prefilledBarcode: '' })
+                }
+                onOpenNewProduct={() =>
+                  setFormModalState({ open: true, product: null, prefilledBarcode: '' })
+                }
+                onNavigateTab={setActiveTab}
                 onOpenTutorial={(topic) => setTutorialState({ open: true, topic })}
               />
             )}

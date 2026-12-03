@@ -455,29 +455,39 @@ export function DashboardTab({
             </button>
           </div>
 
-          {/* Quick Toggle Filters */}
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: 'all', label: 'Todos' },
-                { id: 'to_order', label: 'Solo por pedir' },
-                { id: 'stockout', label: `Quiebres (${stats.stockouts})` },
-                { id: 'critical', label: '≤ 1 caja en bodega' },
-              ] as const
-            ).map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setQuickFilter(chip.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  quickFilter === chip.id
-                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
-                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {chip.label}
-              </button>
-            ))}
+          {/* Quick Toggle Filters + Manage Bodega Link */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'all', label: 'Todos' },
+                  { id: 'to_order', label: 'Solo por pedir' },
+                  { id: 'stockout', label: `Quiebres (${stats.stockouts})` },
+                  { id: 'critical', label: '≤ 1 caja en bodega' },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setQuickFilter(chip.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    quickFilter === chip.id
+                      ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50'
+                      : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('products')}
+              className="text-xs font-bold text-emerald-400 hover:underline"
+            >
+              Administrar bodega →
+            </button>
           </div>
 
           {/* Product Grid */}

@@ -9,6 +9,18 @@ import type {
 import { createRealSchedules } from '../data/shifts';
 import { buildOrderItems, normalizeBarcode } from '../utils/inventory';
 
+const OLD_SAMPLE_PRODUCT_IDS = [
+  'prod-arroz-1kg',
+  'prod-aceite-900',
+  'prod-fideos-400',
+  'prod-cocacola-15l',
+  'prod-agua-16l',
+  'prod-leche-1l',
+  'prod-yogurt-batido',
+  'prod-cloro-1l',
+  'prod-detergente-3l',
+];
+
 class StockTurnosDB extends Dexie {
   products!: Table<Product, string>;
   orderHistory!: Table<OrderHistory, string>;
@@ -58,19 +70,26 @@ let seedPromise: Promise<void> | null = null;
 export function ensureDatabaseSeeded(): Promise<void> {
   if (!seedPromise) {
     seedPromise = (async () => {
-      const seededV3 = await db.meta.get('seeded_v3_julio');
-      if (seededV3) return;
+      const seededV4 = await db.meta.get('seeded_v4_clean_bodega');
+      if (seededV4) return;
 
       const realSchedules = createRealSchedules();
 
-      await db.transaction('rw', db.schedules, db.meta, async () => {
+      await db.transaction('rw', db.products, db.schedules, db.meta, async () => {
+        // Remove any demo products left over in IndexedDB from v1 deploys
+        await db.products.bulkDelete(OLD_SAMPLE_PRODUCT_IDS);
+
         await db.schedules.clear();
         await db.schedules.bulkPut(realSchedules);
-        await db.meta.put({ key: 'seeded_v3_julio', value: new Date().toISOString() });
+        await db.meta.put({ key: 'seeded_v4_clean_bodega', value: new Date().toISOString() });
       });
     })();
   }
   return seedPromise;
+}
+
+export async function clearAllProducts(): Promise<void> {
+  await db.products.clear();
 }
 
 export async function upsertProduct(
@@ -314,7 +333,7 @@ export async function importFullBackup(rawJson: string): Promise<{
     if (parsed.schedules && parsed.schedules.length > 0) {
       await db.schedules.bulkPut(parsed.schedules);
     }
-    await db.meta.put({ key: 'seeded_v3_julio', value: new Date().toISOString() });
+    await db.meta.put({ key: 'seeded_v4_clean_bodega', value: new Date().toISOString() });
     await db.meta.put({ key: 'lastBackupAt', value: new Date().toISOString() });
   });
 

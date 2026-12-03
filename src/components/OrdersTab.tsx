@@ -16,6 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  clearAllProducts,
   closeOrderCycle,
   exportFullBackup,
   importFullBackup,
@@ -380,6 +381,25 @@ export function OrdersTab({ products, orderHistory, lastBackupAt }: OrdersTabPro
             />
           </label>
         </div>
+
+        {products.length > 0 && (
+          <button
+            type="button"
+            onClick={async () => {
+              if (
+                window.confirm(
+                  '¿Vaciar todos los productos guardados en este dispositivo? (Los turnos se mantienen)'
+                )
+              ) {
+                await clearAllProducts();
+                showToast('Lista de productos vaciada');
+              }
+            }}
+            className="mt-3 w-full rounded-xl border border-rose-500/30 bg-rose-500/10 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+          >
+            Vaciar todos los productos
+          </button>
+        )}
       </section>
 
       {/* Past Cycles History */}
